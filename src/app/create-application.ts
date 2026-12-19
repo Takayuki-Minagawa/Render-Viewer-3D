@@ -66,7 +66,6 @@ export function createApplication(root: HTMLElement): Application {
   const projectAssets = new ProjectAssets();
   const history = new SceneHistory(store, importedAssets, materialImages, projectAssets);
   const importManager = new ImportManager();
-  const importAbortController = new AbortController();
   const shell = new AppShell(root);
   let nodeTools: ImportedNodeTools | undefined;
 
@@ -192,6 +191,8 @@ export function createApplication(root: HTMLElement): Application {
       currentEditorState = editorState;
       adapter.setSelection(editorState.selectedObjectId);
       adapter.setTransformMode(editorState.transformMode);
+      adapter.setTransformSpace(editorState.transformSpace);
+      adapter.setTransformSnap(editorState.transformSnap);
       shell.updateEditorState(editorState);
       nodeTools?.update(store.getSnapshot(), editorState.selectedObjectId);
     });
@@ -220,10 +221,10 @@ export function createApplication(root: HTMLElement): Application {
       },
       importFiles: async (files, options) => {
         const started = performance.now();
-        await projects.editAsync(() => importController.importFiles(files, {
+        await projects.editAsync(signal => importController.importFiles(files, {
           ...options,
-          signal: importAbortController.signal,
-        }));
+          signal,
+        }), { cancellable: true, label: files[0]?.name ?? "" });
         adapter.setImportDuration(performance.now() - started);
       },
       attachMaterialColorMap: async (materialId, file) => {
@@ -317,6 +318,19 @@ export function createApplication(root: HTMLElement): Application {
       setTransformMode: (mode) => {
         editorStore.setTransformMode(mode);
       },
+      toggleTransformSpace: () => {
+        editorStore.toggleTransformSpace();
+      },
+      toggleTransformSnap: () => {
+        editorStore.toggleTransformSnap();
+      },
+      fitSelection: () => {
+        const selectedId = editorStore.getSnapshot().selectedObjectId;
+        if (selectedId) adapter.fitToObject(selectedId);
+      },
+      fitAll: () => {
+        adapter.fitAll();
+      },
       setImportedMaterialMode: (objectId, mode, customMaterialId) => {
         store.update((draft) => {
           if (
@@ -396,7 +410,6 @@ export function createApplication(root: HTMLElement): Application {
         localeObserver.disconnect();
         projects.dispose();
         history.dispose();
-        importAbortController.abort();
         materialTextures.dispose();
         unsubscribeEditor();
         unsubscribeScene();

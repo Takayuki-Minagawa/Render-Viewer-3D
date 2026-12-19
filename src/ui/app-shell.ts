@@ -68,6 +68,10 @@ export interface AppActions extends EditTransactionActions {
   duplicateObject: (id: string) => void;
   deleteObject: (id: string) => void;
   setTransformMode: (mode: TransformMode) => void;
+  toggleTransformSpace?: () => void;
+  toggleTransformSnap?: () => void;
+  fitSelection?: () => void;
+  fitAll?: () => void;
   createMaterialFromPreset: (presetId: MaterialPresetId) => void;
   assignMaterial: (objectId: string, materialId: string) => void;
   duplicateMaterial: (materialId: string) => void;
@@ -184,6 +188,8 @@ const GEOMETRY_KEYS = new Set<GeometryNumericKey>([
 const DEFAULT_EDITOR_STATE: EditorState = {
   selectedObjectId: null,
   transformMode: "translate",
+  transformSpace: "world",
+  transformSnap: false,
 };
 
 export class AppShell {
@@ -337,6 +343,7 @@ export class AppShell {
     this.#disposed = true;
     this.#abortController.abort();
     this.#importController.dispose();
+    this.#editorView.dispose();
     this.#root.replaceChildren();
   }
 
@@ -496,6 +503,16 @@ export class AppShell {
     const mode = modeButton?.dataset.transformMode;
     if (modeButton && this.#isTransformMode(mode)) {
       actions.setTransformMode(mode);
+      return;
+    }
+
+    if (target.closest<HTMLButtonElement>("[data-transform-space-toggle]")) {
+      actions.toggleTransformSpace?.();
+      return;
+    }
+
+    if (target.closest<HTMLButtonElement>("[data-transform-snap-toggle]")) {
+      actions.toggleTransformSnap?.();
       return;
     }
 
@@ -799,6 +816,12 @@ export class AppShell {
     )) {
       const key = element.dataset.i18nAriaLabel as MessageKey | undefined;
       if (key) element.setAttribute("aria-label", translate(locale, key));
+    }
+    for (const element of this.#root.querySelectorAll<HTMLInputElement>(
+      "[data-i18n-placeholder]",
+    )) {
+      const key = element.dataset.i18nPlaceholder as MessageKey | undefined;
+      if (key) element.setAttribute("placeholder", translate(locale, key));
     }
     this.#root
       .querySelector<HTMLInputElement>("[data-material-search]")

@@ -2,6 +2,26 @@
 
 2026-09-22。既存のモデル表示、保存・履歴、インポート機能を拡張した記録です。使い方と制限は[README](../README.md#出力計測の範囲)を参照してください。
 
+## 2026-12-19 品質改善・リファクタリングと操作性強化
+
+既存のStore・モデル・描画・UI分離および`.rv3d`保存形式を維持したまま、以下の安定性改善・リファクタリングおよび追加機能を実装しました。
+
+- **カメラ復元・投影切替の距離制約整合** (`src/three/camera-constraints.ts`, `scene-adapter.ts`)：保存座標・名前付き視点復元や透視／正投影切替の前に、カメラ距離を余裕を持って包含するよう`OrbitControls`の`minDistance`／`maxDistance`を調整し、10mm〜100m規模のモデルで距離がクランプされる不具合を修正。
+- **STEP Worker異常検知・タイムアウト・操作取消** (`src/importers/worker-lifecycle.ts`, `STEPImporter.ts`, `src/ui/project-operation.ts`)：`error`/`messageerror`監視、段階別上限（初期化30秒／解析120秒／後処理5秒）、および編集領域の`inert`から独立した取消ダイアログを追加し、異常・取消時の資産解放と履歴維持を保証。
+- **読込アセットのメモリ概算精緻化** (`src/three/imported-asset-store.ts`)：CPUのbacking bufferとGPUのattribute割当を分離し、`morphAttributes`および`InstancedMesh`の`instanceMatrix`／`instanceColor`も保守的に集計。
+- **ファイル出力とブラウザ自動保存の状態分離** (`src/app/project-controller.ts`, `src/ui/project-toolbar.ts`)：手動`.rv3d`出力とIndexedDB自動保存のrevision・完了時刻・ファイル名表示を分離。
+- **数値入力の確定・正規化同期** (`src/ui/committed-number-input.ts`, `appearance-tools.ts`, `material-map-tools.ts`, `viewport-tools.ts`)：空欄・不正値を`0`へ暗黙変換せず元のモデル値へ戻し、クランプ結果を表示へ反映。
+- **材質使用数の統一と検索・ツリーDOM再利用** (`src/ui/scene-tree-view.ts`, `scene-editor-view.ts`, `material-detail-view.ts`, `material-library-view-base.ts`)：インスペクターとライブラリで共通の`getMaterialUsageCount`を使用。詳細タブの概念検索で入力ノードを保持し、ツリー行はIDで再利用してフォーカスを維持。
+- **シーンツリー検索・絞り込み** (`src/ui/scene-tree-view.ts`, `app-shell-template.ts`)：プリミティブ、読込モデル、および子部品を名称で検索。一致した子部品の祖先パスを保持して表示し、入力フォーカスや部品選択状態、IME入力を崩さずに絞り込みとクリア（×／Esc）が可能。
+- **TransformControls座標系切替（World／Local）・スナップ・Fitショートカット** (`src/app/editor-store.ts`, `src/three/scene-interaction-adapter.ts`, `src/ui/primitive-inspector.ts`, `src/ui/shortcut-controller.ts`)：一時的な操作状態として`EditorStore`に`transformSpace`／`transformSnap`を配置（Undo履歴を汚さず、確定したTransform変更のみ履歴化）。`Q`でワールド／ローカル軸切替、スナップボタンまたは`Shift`長押しで0.25m／15°／0.1スナップを一時切替、`F`で選択物Fit（未選択時は全体）、`Shift+F`で全体Fitを実行。
+
+調査に用いた一次資料：
+
+- [Three.js OrbitControls r185](https://github.com/mrdoob/three.js/blob/r185/examples/jsm/controls/OrbitControls.js)／[TransformControls r185](https://threejs.org/docs/pages/TransformControls.html)：距離制約、`setSpace`、`setTranslationSnap`／`setRotationSnap`／`setScaleSnap`と`Shift`切替パターンの確認。
+- [WebGLAttributes / WebGLMorphtargets (r185)](https://github.com/mrdoob/three.js/blob/r185/src/renderers/webgl/WebGLAttributes.js)：GPUバッファとmorph target textureの割当単位。
+- [Comlink v4.4.2](https://github.com/GoogleChromeLabs/comlink/blob/v4.4.2/src/comlink.ts)／[MDN Worker error & terminate](https://developer.mozilla.org/en-US/docs/Web/API/Worker/error_event)：RPC外のWorker異常監視とlistener解放。
+- [MDN inert](https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/inert)／[WAI-ARIA APG keyboard interface](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)：取消操作領域の分離とツリー更新時のフォーカス維持。
+
 ## 2026-09-30 点検と追加改善
 
 Store・モデル・描画・UIの分離は維持し、以下の限定的な修正・共通化を採用しました。

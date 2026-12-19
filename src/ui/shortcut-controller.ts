@@ -36,6 +36,20 @@ export function handleEditorShortcut(event: KeyboardEvent, actions: AppActions, 
       actions.setTransformMode(mode);
       return;
     }
+    if (key === "q") {
+      event.preventDefault();
+      actions.toggleTransformSpace?.();
+      return;
+    }
+    if (key === "f") {
+      event.preventDefault();
+      if (event.shiftKey || !selectedId) {
+        actions.fitAll?.();
+      } else {
+        actions.fitSelection?.();
+      }
+      return;
+    }
     if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
       event.preventDefault();
       actions.deleteObject(selectedId);

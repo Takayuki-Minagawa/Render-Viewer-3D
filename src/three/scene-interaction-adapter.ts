@@ -1,9 +1,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import type { TransformMode } from "../app/editor-store";
+import type { TransformMode, TransformSpace } from "../app/editor-store";
 import type { TransformModel } from "../model/scene-model";
 import type { SceneGraphAdapter } from "./scene-graph-adapter";
+
+export const TRANSFORM_TRANSLATION_SNAP = 0.25;
+export const TRANSFORM_ROTATION_SNAP_RADIANS = THREE.MathUtils.degToRad(15);
+export const TRANSFORM_SCALE_SNAP = 0.1;
 
 interface SceneInteractionOptions {
   onImportedNodeSelected?: (rootId: string, nodeId: string) => void;
@@ -57,6 +61,9 @@ export class SceneInteractionAdapter {
   #initialTransform: PendingTransform | null = null;
   #draggedTransform = false;
   #orbitEnabledBeforeTransform: boolean | null = null;
+  #transformSpace: TransformSpace = "world";
+  #transformSnap = false;
+  #shiftSnapActive = false;
 
   constructor(
     scene: THREE.Scene,
@@ -140,6 +147,31 @@ export class SceneInteractionAdapter {
     this.#transformControls.setMode(mode);
   }
 
+  setTransformSpace(space: TransformSpace): void {
+    if (space === this.#transformSpace) return;
+    if (this.#transformControls.dragging) {
+      try {
+        this.#commitTransform();
+      } finally {
+        this.#endTransformInteraction();
+      }
+    }
+    this.#transformSpace = space;
+    this.#transformControls.setSpace?.(space);
+    this.#options.onRenderRequested?.();
+  }
+
+  setTransformSnap(enabled: boolean): void {
+    if (enabled === this.#transformSnap) return;
+    this.#transformSnap = enabled;
+    this.#applyTransformSnap();
+    this.#options.onRenderRequested?.();
+  }
+
+  getEffectiveTransformSnap(): boolean {
+    return this.#transformSnap !== this.#shiftSnapActive;
+  }
+
   refreshSelection(): void {
     const objectId = this.#selectedObjectId;
     const object = objectId ? this.#graph.getObjectById(objectId) : undefined;
@@ -185,6 +217,7 @@ export class SceneInteractionAdapter {
 
   dispose(): void {
     this.#abortController.abort();
+    this.#shiftSnapActive = false;
     this.#endTransformInteraction();
     this.#transformControls.detach();
     this.#scene.remove(this.#transformHelper, this.#selectionHelper);
@@ -195,11 +228,32 @@ export class SceneInteractionAdapter {
   #bindEvents(): void {
     this.#transformControls.addEventListener("change", () => this.#options.onRenderRequested?.());
     const options = { signal: this.#abortController.signal };
-    (this.#canvas.ownerDocument ?? this.#canvas).addEventListener("keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Escape" && this.cancelTransform()) {
+    const keyTarget = this.#canvas.ownerDocument ?? this.#canvas;
+    keyTarget.addEventListener("keydown", (event) => {
+      const keyboard = event as KeyboardEvent;
+      if (keyboard.key === "Escape" && this.cancelTransform()) {
         event.preventDefault(); event.stopImmediatePropagation();
+        return;
+      }
+      if (keyboard.key === "Shift") {
+        if (!this.#transformControls.dragging && isEditingOrDialogTarget(event.target)) {
+          return;
+        }
+        this.#setShiftSnapActive(true);
       }
     }, { ...options, capture: true });
+    keyTarget.addEventListener("keyup", (event) => {
+      const keyboard = event as KeyboardEvent;
+      if (keyboard.key === "Shift") {
+        this.#setShiftSnapActive(Boolean(keyboard.shiftKey));
+      }
+    }, { ...options, capture: true });
+    const resetShiftSnap = (): void => {
+      this.#setShiftSnapActive(false);
+    };
+    this.#canvas.addEventListener("contextmenu", resetShiftSnap, options);
+    this.#canvas.ownerDocument?.defaultView?.addEventListener("blur", resetShiftSnap, options);
+    this.#canvas.ownerDocument?.addEventListener("visibilitychange", resetShiftSnap, options);
     this.#canvas.addEventListener("pointermove", event => {
       if (this.#options.surfacePickingActive?.() && event.buttons === 0) this.#options.onSurfaceHover?.(this.#intersectionAt(event));
     }, options);
@@ -207,6 +261,7 @@ export class SceneInteractionAdapter {
     this.#canvas.addEventListener(
       "pointerdown",
       (event) => {
+        this.#setShiftSnapActive(Boolean(event.shiftKey));
         if (event.button !== 0) return;
         this.#pointerStart = {
           id: event.pointerId,
@@ -424,7 +479,32 @@ export class SceneInteractionAdapter {
     };
   }
 
+  #setShiftSnapActive(active: boolean): void {
+    if (active === this.#shiftSnapActive) return;
+    this.#shiftSnapActive = active;
+    this.#applyTransformSnap();
+  }
+
+  #applyTransformSnap(): void {
+    const active = this.getEffectiveTransformSnap();
+    this.#transformControls.setTranslationSnap?.(active ? TRANSFORM_TRANSLATION_SNAP : null);
+    this.#transformControls.setRotationSnap?.(active ? TRANSFORM_ROTATION_SNAP_RADIANS : null);
+    this.#transformControls.setScaleSnap?.(active ? TRANSFORM_SCALE_SNAP : null);
+  }
+
   #round(value: number): number {
     return Number(value.toFixed(4));
   }
+}
+
+function isEditingOrDialogTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== "object") return false;
+  const closest = (target as { closest?: (selector: string) => Element | null }).closest;
+  if (typeof closest !== "function") return false;
+  return (
+    closest.call(
+      target,
+      "input, textarea, select, [contenteditable]:not([contenteditable='false']), dialog[open]",
+    ) !== null
+  );
 }

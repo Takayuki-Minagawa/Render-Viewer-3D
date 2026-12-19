@@ -3,6 +3,7 @@ import type { ImportedSceneSnapshot } from '../model/imported-scene-model';
 
 export interface ImportedNodeToolsActions {
   selectObject: (id: string) => void;
+  onSelectedNodeChange?: (importId: string | null, nodeId: string | null) => void;
   visibility: (importId: string, nodeId: string, visible: boolean | null) => void;
   material: (importId: string, nodeId: string, materialId: string | null) => void;
   isolate: (importId: string, nodeId: string | null) => void;
@@ -100,9 +101,13 @@ export class ImportedNodeTools {
   }
 
   #highlight(): void {
+    const model = this.#scene?.imports.find(item => item.id === this.#importId);
+    const activeImportId = model && this.#nodeId ? model.id : null;
+    const activeNodeId = activeImportId ? this.#nodeId : null;
+    this.actions.onSelectedNodeChange?.(activeImportId, activeNodeId);
     const root = this.element.closest('.app-shell') ?? this.element.parentElement;
     for (const button of root?.querySelectorAll<HTMLElement>('[data-imported-node-select]') ?? []) {
-      const active = button.dataset.objectSelect === this.#importId && button.dataset.importedNodeSelect === this.#nodeId;
+      const active = activeImportId !== null && button.dataset.objectSelect === activeImportId && button.dataset.importedNodeSelect === activeNodeId;
       button.closest('.tree-import-node')?.classList.toggle('is-node-selected', active);
       if (active) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current');
     }

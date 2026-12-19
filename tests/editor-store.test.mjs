@@ -19,7 +19,7 @@ after(async () => {
 });
 
 describe("EditorStore", () => {
-  it("keeps transient selection and transform mode outside SceneModel", () => {
+  it("keeps transient selection, transform mode, space, and snap outside SceneModel", () => {
     const store = new EditorStore({
       selectedObjectId: "box-01",
       transformMode: "translate",
@@ -30,13 +30,25 @@ describe("EditorStore", () => {
     store.setSelectedObjectId("ground-01");
     store.setTransformMode("rotate");
     store.setTransformMode("rotate");
+    store.setTransformSpace("local");
+    store.setTransformSpace("local");
+    store.toggleTransformSnap();
+    store.setTransformSnap(true);
 
     assert.deepEqual(store.getSnapshot(), {
       selectedObjectId: "ground-01",
       transformMode: "rotate",
+      transformSpace: "local",
+      transformSnap: true,
     });
     assert.equal(Object.isFrozen(store.getSnapshot()), true);
-    assert.equal(states.length, 3);
+    assert.equal(states.length, 5);
+
+    store.toggleTransformSpace();
+    store.toggleTransformSnap();
+    assert.equal(store.getSnapshot().transformSpace, "world");
+    assert.equal(store.getSnapshot().transformSnap, false);
+    assert.equal(states.length, 7);
 
     unsubscribe();
   });

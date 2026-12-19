@@ -7,6 +7,7 @@ import type { MaterialDefinitionModel } from "../model/material/material-model";
 import type { GeometryModel, SceneSnapshot } from "../model/scene-model";
 import { translate, type AppLocale, type MessageKey } from "./i18n";
 import { getMaterialSupportStatus } from "./material-library";
+import { getMaterialUsageCount } from "../model/material/material-commands";
 
 export type TransformGroup = "position" | "rotationDegrees" | "scale";
 export type TransformAxis = "x" | "y" | "z";
@@ -69,6 +70,14 @@ export class SceneEditorView {
     this.#inspectorBadge = this.#query("[data-inspector-badge]");
   }
 
+  dispose(): void {
+    this.#tree.dispose();
+  }
+
+  setSelectedImportedNode(importId: string | null, nodeId: string | null): void {
+    this.#tree.setSelectedImportedNode(importId, nodeId);
+  }
+
   render(
     model: SceneSnapshot,
     editorState: EditorState,
@@ -83,6 +92,9 @@ export class SceneEditorView {
     const selectedMaterial = selectedObject
       ? model.materials.find((material) => material.id === selectedObject.materialId)
       : undefined;
+    const materialUsageCount = selectedObject
+      ? getMaterialUsageCount(model, selectedObject.materialId)
+      : 0;
 
     this.#tree.render(model, editorState, locale);
 
@@ -101,7 +113,7 @@ export class SceneEditorView {
         );
         this.#renderedImportKey = importKey;
       }
-      this.#syncImportedInspector(selectedImport, editorState);
+      this.#syncImportedInspector(selectedImport, editorState, locale);
       this.#renderedObjectId = undefined;
       this.#renderedGeometryType = null;
       this.#renderedMaterialId = null;
@@ -121,7 +133,7 @@ export class SceneEditorView {
       this.#buildInspector(
         selectedObject,
         selectedMaterial,
-        model.objects,
+        materialUsageCount,
         editorState,
         locale,
       );
@@ -135,7 +147,7 @@ export class SceneEditorView {
       this.#syncInspector(
         selectedObject,
         selectedMaterial,
-        model.objects,
+        materialUsageCount,
         editorState,
         locale,
       );
@@ -145,7 +157,7 @@ export class SceneEditorView {
   #buildInspector(
     object: ObjectModel | undefined,
     material: MaterialModel | undefined,
-    objects: SceneSnapshot["objects"],
+    materialUsageCount: number,
     editorState: EditorState,
     locale: AppLocale,
   ): void {
@@ -179,7 +191,7 @@ export class SceneEditorView {
       this.#primitiveInspector.createMaterialSection(
         object,
         material,
-        objects.filter((candidate) => candidate.materialId === object.materialId).length,
+        materialUsageCount,
         locale,
       ),
       this.#primitiveInspector.createActionSection(object, locale),
@@ -210,6 +222,7 @@ export class SceneEditorView {
   #syncImportedInspector(
     imported: ImportedModel,
     editorState: EditorState,
+    locale: AppLocale,
   ): void {
     this.#inspectorTitle.textContent = imported.name;
     const nameInput = this.#inspectorBody.querySelector<HTMLInputElement>(
@@ -223,13 +236,7 @@ export class SceneEditorView {
       const axis = input.dataset.axis as TransformAxis;
       this.#syncInput(input, this.#formatNumber(imported.transform[group][axis]));
     }
-    for (const button of this.#inspectorBody.querySelectorAll<HTMLButtonElement>(
-      "[data-transform-mode]",
-    )) {
-      const active = button.dataset.transformMode === editorState.transformMode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    }
+    this.#syncTransformControls(editorState, locale);
     for (const input of this.#inspectorBody.querySelectorAll<HTMLInputElement>(
       "[data-import-material-mode]",
     )) {
@@ -259,7 +266,7 @@ export class SceneEditorView {
   #syncInspector(
     object: ObjectModel,
     material: MaterialModel | undefined,
-    objects: SceneSnapshot["objects"],
+    materialUsageCount: number,
     editorState: EditorState,
     locale: AppLocale,
   ): void {
@@ -285,13 +292,7 @@ export class SceneEditorView {
       this.#syncInput(input, this.#formatNumber(Number(geometry[key])));
     }
 
-    for (const button of this.#inspectorBody.querySelectorAll<HTMLButtonElement>(
-      "[data-transform-mode]",
-    )) {
-      const active = button.dataset.transformMode === editorState.transformMode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    }
+    this.#syncTransformControls(editorState, locale);
 
     const swatch = this.#inspectorBody.querySelector<HTMLElement>(
       "[data-inspector-material-swatch]",
@@ -306,13 +307,46 @@ export class SceneEditorView {
     );
     if (meta) {
       const status = material ? getMaterialSupportStatus(material) : "stored";
-      const usageCount = objects.filter(
-        (candidate) => candidate.materialId === object.materialId,
-      ).length;
       meta.textContent = `${translate(locale, MATERIAL_STATUS_LABELS[status])} · ${translate(
         locale,
         "material.usedBy",
-      )} ${usageCount}`;
+      )} ${materialUsageCount}`;
+    }
+  }
+
+  #syncTransformControls(editorState: EditorState, locale: AppLocale): void {
+    for (const button of this.#inspectorBody.querySelectorAll<HTMLButtonElement>(
+      "[data-transform-mode]",
+    )) {
+      const active = button.dataset.transformMode === editorState.transformMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    const spaceButton = this.#inspectorBody.querySelector<HTMLButtonElement>(
+      "[data-transform-space-toggle]",
+    );
+    if (spaceButton) {
+      const isLocal = editorState.transformSpace === "local";
+      const spaceLabel = translate(
+        locale,
+        isLocal ? "inspector.spaceLocal" : "inspector.spaceWorld",
+      );
+      const toggleLabel = translate(locale, "inspector.spaceToggleLabel");
+      spaceButton.classList.toggle("is-active", isLocal);
+      spaceButton.setAttribute("aria-pressed", String(isLocal));
+      spaceButton.setAttribute("aria-label", `${spaceLabel} — ${toggleLabel}`);
+      const label = spaceButton.querySelector<HTMLElement>("[data-transform-space-label]");
+      if (label) {
+        label.textContent = spaceLabel;
+      }
+    }
+    const snapButton = this.#inspectorBody.querySelector<HTMLButtonElement>(
+      "[data-transform-snap-toggle]",
+    );
+    if (snapButton) {
+      const active = Boolean(editorState.transformSnap);
+      snapButton.classList.toggle("is-active", active);
+      snapButton.setAttribute("aria-pressed", String(active));
     }
   }
 

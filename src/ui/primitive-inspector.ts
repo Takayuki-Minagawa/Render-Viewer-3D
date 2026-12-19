@@ -154,6 +154,48 @@ export class PrimitiveInspector {
       modes.append(button);
     }
     section.append(modes);
+    const options = document.createElement("div");
+    options.className = "transform-options";
+    options.setAttribute("role", "group");
+    options.setAttribute("aria-label", translate(locale, "inspector.transformOptions"));
+    const spaceButton = document.createElement("button");
+    spaceButton.type = "button";
+    spaceButton.className = "mode-button transform-option-button";
+    spaceButton.dataset.transformSpaceToggle = "";
+    const isLocal = editorState.transformSpace === "local";
+    const spaceLabel = translate(
+      locale,
+      isLocal ? "inspector.spaceLocal" : "inspector.spaceWorld",
+    );
+    const spaceToggleLabel = translate(locale, "inspector.spaceToggleLabel");
+    spaceButton.classList.toggle("is-active", isLocal);
+    spaceButton.setAttribute("aria-pressed", String(isLocal));
+    spaceButton.setAttribute("aria-label", `${spaceLabel} — ${spaceToggleLabel}`);
+    spaceButton.title = spaceToggleLabel;
+    const spaceKey = document.createElement("kbd");
+    spaceKey.textContent = "Q";
+    const spaceText = document.createElement("span");
+    spaceText.dataset.transformSpaceLabel = "";
+    spaceText.textContent = spaceLabel;
+    spaceButton.append(spaceKey, spaceText);
+
+    const snapButton = document.createElement("button");
+    snapButton.type = "button";
+    snapButton.className = "mode-button transform-option-button";
+    snapButton.dataset.transformSnapToggle = "";
+    const snapActive = Boolean(editorState.transformSnap);
+    snapButton.classList.toggle("is-active", snapActive);
+    snapButton.setAttribute("aria-pressed", String(snapActive));
+    snapButton.setAttribute("aria-label", translate(locale, "inspector.snapLabel"));
+    snapButton.title = translate(locale, "inspector.snapLabel");
+    const snapKey = document.createElement("kbd");
+    snapKey.textContent = "Shift";
+    const snapText = document.createElement("span");
+    snapText.textContent = translate(locale, "inspector.snap");
+    snapButton.append(snapKey, snapText);
+
+    options.append(spaceButton, snapButton);
+    section.append(options);
     section.append(
       this.createVectorInputs(object, "position", "inspector.position", 0.1, locale),
       this.createVectorInputs(

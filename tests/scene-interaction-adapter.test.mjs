@@ -6,6 +6,9 @@ import { createServer } from "vite";
 let server;
 let SceneGraphAdapter;
 let SceneInteractionAdapter;
+let TRANSFORM_TRANSLATION_SNAP;
+let TRANSFORM_ROTATION_SNAP_RADIANS;
+let TRANSFORM_SCALE_SNAP;
 let createDefaultSceneObject;
 let createMaterialDefinition;
 
@@ -18,7 +21,12 @@ before(async () => {
   ({ SceneGraphAdapter } = await server.ssrLoadModule(
     "/src/three/scene-graph-adapter.ts",
   ));
-  ({ SceneInteractionAdapter } = await server.ssrLoadModule(
+  ({
+    SceneInteractionAdapter,
+    TRANSFORM_TRANSLATION_SNAP,
+    TRANSFORM_ROTATION_SNAP_RADIANS,
+    TRANSFORM_SCALE_SNAP,
+  } = await server.ssrLoadModule(
     "/src/three/scene-interaction-adapter.ts",
   ));
   ({ createDefaultSceneObject } = await server.ssrLoadModule(
@@ -166,6 +174,74 @@ it("Escape cancels a gizmo drag and pointerup does not commit or change selectio
   disposeHarness(harness);
 });
 
+it("updates gizmo coordinate space and toggles snapping via state and Shift modifier", () => {
+  const harness = createHarness();
+  const { canvas, controls, interaction } = harness;
+
+  assert.equal(controls.space, "world");
+  assert.equal(controls.translationSnap, null);
+  assert.equal(interaction.getEffectiveTransformSnap(), false);
+
+  interaction.setTransformSpace("local");
+  assert.equal(controls.space, "local");
+
+  interaction.setTransformSnap(true);
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  assert.equal(controls.translationSnap, TRANSFORM_TRANSLATION_SNAP);
+  assert.equal(controls.rotationSnap, TRANSFORM_ROTATION_SNAP_RADIANS);
+  assert.equal(controls.scaleSnap, TRANSFORM_SCALE_SNAP);
+
+  // Holding Shift temporarily inverts snapping (on -> off).
+  canvas.dispatchEvent(Object.assign(new Event("keydown"), { key: "Shift" }));
+  assert.equal(interaction.getEffectiveTransformSnap(), false);
+  assert.equal(controls.translationSnap, null);
+  assert.equal(controls.rotationSnap, null);
+  assert.equal(controls.scaleSnap, null);
+
+  canvas.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift" }));
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  assert.equal(controls.translationSnap, TRANSFORM_TRANSLATION_SNAP);
+
+  // Turning snap off, then holding Shift enables snapping temporarily.
+  interaction.setTransformSnap(false);
+  assert.equal(controls.translationSnap, null);
+  canvas.dispatchEvent(Object.assign(new Event("keydown"), { key: "Shift", shiftKey: true }));
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  assert.equal(controls.translationSnap, TRANSFORM_TRANSLATION_SNAP);
+
+  // Dual-Shift: keyup while another Shift is still held keeps snap active.
+  canvas.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift", shiftKey: true }));
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  canvas.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift", shiftKey: false }));
+  assert.equal(controls.translationSnap, null);
+
+  // Shift inside an editing input while not dragging does not toggle gizmo snap.
+  const fakeInput = { closest: (selector) => (selector.includes("input") ? {} : null) };
+  const inputShift = Object.assign(new Event("keydown"), { key: "Shift", shiftKey: true });
+  Object.defineProperty(inputShift, "target", { value: fakeInput });
+  canvas.dispatchEvent(inputShift);
+  assert.equal(interaction.getEffectiveTransformSnap(), false);
+
+  // Pointerdown reconciles shiftKey and contextmenu clears stuck Shift snap.
+  canvas.dispatchEvent(Object.assign(pointerEvent("pointerdown"), { shiftKey: true }));
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  canvas.dispatchEvent(new Event("contextmenu"));
+  assert.equal(interaction.getEffectiveTransformSnap(), false);
+
+  // Switching coordinate space mid-drag commits and ends the active drag first.
+  controls.beginDrag();
+  controls.changeObject((object) => {
+    object.position.x = 2.5;
+  });
+  interaction.setTransformSpace("world");
+  assert.equal(controls.dragging, false);
+  assert.equal(controls.space, "world");
+  assert.equal(harness.commits.length, 1);
+  assert.equal(harness.commits[0].transform.position.x, 2.5);
+
+  disposeHarness(harness);
+});
+
 class FakeCanvas extends EventTarget {
   getBoundingClientRect() {
     return {
@@ -184,6 +260,10 @@ class FakeCanvas extends EventTarget {
 
 class FakeTransformControls extends THREE.EventDispatcher {
   mode = "translate";
+  space = "world";
+  translationSnap = null;
+  rotationSnap = null;
+  scaleSnap = null;
   axis = null;
   object = undefined;
   helper = new THREE.Object3D();
@@ -219,6 +299,22 @@ class FakeTransformControls extends THREE.EventDispatcher {
 
   setMode(mode) {
     this.mode = mode;
+  }
+
+  setSpace(space) {
+    this.space = space;
+  }
+
+  setTranslationSnap(snap) {
+    this.translationSnap = snap;
+  }
+
+  setRotationSnap(snap) {
+    this.rotationSnap = snap;
+  }
+
+  setScaleSnap(snap) {
+    this.scaleSnap = snap;
   }
 
   beginDrag() {

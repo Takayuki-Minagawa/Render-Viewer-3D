@@ -1,4 +1,5 @@
 import type { PngExportOptions } from "../three/png-export";
+import { bindCommittedNumberInput } from "./committed-number-input";
 
 export interface ViewportToolsActions {
   png: (helpers: boolean, options?: Partial<Omit<PngExportOptions, "includeHelpers">>) => Promise<void>;
@@ -24,10 +25,17 @@ const labels = {
 };
 export class ViewportTools {
   readonly element = document.createElement("details");
+  readonly #abort = new AbortController();
   #locale: "ja" | "en" = "ja";
   #clips: string[] = [];
   #pngRatio = 16 / 9;
+  #pngWidth = 1920;
+  #pngHeight = 1080;
+  #clipOffset = 0;
   #capStatus = [0, 0];
+  #syncOffset: (() => void) | undefined;
+  #syncPngWidth: (() => void) | undefined;
+  #syncPngHeight: (() => void) | undefined;
   constructor(container: HTMLElement, private readonly actions: ViewportToolsActions) {
     this.element.className = "viewport-tools";
     this.element.setAttribute("name", "viewport-settings");
@@ -62,8 +70,9 @@ export class ViewportTools {
     this.#updateDistance();
   }
   setClipping(state: { axis: string; offset: number; reverse: boolean; cap: boolean; capColor: string }): void {
+    this.#clipOffset = Number.isFinite(state.offset) ? state.offset : 0;
     this.#get<HTMLSelectElement>("axis").value = state.axis;
-    this.#get<HTMLInputElement>("offset").value = String(state.offset);
+    this.#syncOffset?.();
     this.#get<HTMLInputElement>("reverse").checked = state.reverse;
     this.#get<HTMLInputElement>("cap").checked = state.cap;
     this.#get<HTMLInputElement>("cap-color").value = state.capColor;
@@ -82,7 +91,7 @@ export class ViewportTools {
     select.value = String(ratio);
   }
   setShadows(enabled: boolean): void { this.#get<HTMLInputElement>("shadows").checked = enabled; }
-  dispose(): void { this.element.remove(); }
+  dispose(): void { this.#abort.abort(); this.element.remove(); }
   #get<T extends HTMLElement = HTMLElement>(id: string): T { return this.element.querySelector<T>(`[data-vt="${id}"]`)!; }
   #translate(): void {
     const t = labels[this.#locale];
@@ -112,9 +121,15 @@ export class ViewportTools {
       <fieldset><legend data-label="quality"></legend><label><span data-label="ratio"></span><select data-vt="ratio"><option>0.5</option><option>1</option><option>1.5</option><option selected>2</option></select></label><label><input data-vt="shadows" type="checkbox" checked><span data-label="shadows"></span></label><small data-label="stats"></small><output data-vt="stats"></output></fieldset></div>`;
     this.element.append(...body.childNodes);
     this.#translate(); this.setPlayback(0, 0, false);
-    const on = (id: string, event: string, callback: () => void) => this.#get(id).addEventListener(event, callback);
+    const on = (id: string, event: string, callback: () => void) => this.#get(id).addEventListener(event, callback, { signal: this.#abort.signal });
     const number = (id: string) => Number(this.#get<HTMLInputElement>(id).value);
     const checked = (id: string) => this.#get<HTMLInputElement>(id).checked;
+    const sanitizePngDimension = (value: number): number | null => {
+      if (!Number.isFinite(value) || value <= 0) return null;
+      const rounded = Math.max(1, Math.round(value));
+      return Number.isSafeInteger(rounded) ? rounded : null;
+    };
+    const emitClipping = () => this.actions.clipping(this.#get<HTMLSelectElement>("axis").value as "off" | "x" | "y" | "z", this.#clipOffset, checked("reverse"), checked("cap"), this.#get<HTMLInputElement>("cap-color").value);
     const exportFile = async (action: () => Promise<void>) => {
       this.#get<HTMLButtonElement>("png").disabled = true; this.#get<HTMLButtonElement>("glb").disabled = true;
       this.#get("status").textContent = labels[this.#locale].busy;
@@ -122,32 +137,74 @@ export class ViewportTools {
       catch (error) { this.#get("status").textContent = error instanceof Error ? error.message : String(error); }
       finally { this.#get<HTMLButtonElement>("png").disabled = false; this.#get<HTMLButtonElement>("glb").disabled = false; }
     };
+    this.#syncPngWidth = bindCommittedNumberInput(this.#get<HTMLInputElement>("png-width"), {
+      read: () => this.#pngWidth,
+      write: (value) => {
+        const nextWidth = sanitizePngDimension(value);
+        if (nextWidth === null) return;
+        if (checked("png-lock")) {
+          const nextHeight = sanitizePngDimension(nextWidth / this.#pngRatio);
+          if (nextHeight === null) return;
+          this.#pngWidth = nextWidth;
+          this.#pngHeight = nextHeight;
+          this.#syncPngHeight?.();
+          return;
+        }
+        this.#pngWidth = nextWidth;
+      },
+      onCommit: () => {},
+      signal: this.#abort.signal,
+    }).sync;
+    this.#syncPngHeight = bindCommittedNumberInput(this.#get<HTMLInputElement>("png-height"), {
+      read: () => this.#pngHeight,
+      write: (value) => {
+        const nextHeight = sanitizePngDimension(value);
+        if (nextHeight === null) return;
+        if (checked("png-lock")) {
+          const nextWidth = sanitizePngDimension(nextHeight * this.#pngRatio);
+          if (nextWidth === null) return;
+          this.#pngHeight = nextHeight;
+          this.#pngWidth = nextWidth;
+          this.#syncPngWidth?.();
+          return;
+        }
+        this.#pngHeight = nextHeight;
+      },
+      onCommit: () => {},
+      signal: this.#abort.signal,
+    }).sync;
+    this.#syncOffset = bindCommittedNumberInput(this.#get<HTMLInputElement>("offset"), {
+      read: () => this.#clipOffset,
+      write: (value) => { this.#clipOffset = value; emitClipping(); },
+      onCommit: () => {},
+      signal: this.#abort.signal,
+    }).sync;
     on("png-size", "change", () => {
       const preset = this.#get<HTMLSelectElement>("png-size").value;
       const custom = preset === "custom";
       for (const id of ["png-width", "png-height"]) this.#get<HTMLInputElement>(id).disabled = !custom;
       if (preset === "1080" || preset === "2160") {
-        this.#get<HTMLInputElement>("png-height").value = preset;
-        this.#get<HTMLInputElement>("png-width").value = preset === "1080" ? "1920" : "3840";
+        this.#pngHeight = Number(preset);
+        this.#pngWidth = preset === "1080" ? 1920 : 3840;
         this.#pngRatio = 16 / 9;
+        this.#syncPngWidth?.();
+        this.#syncPngHeight?.();
       }
     });
-    on("png-lock", "change", () => { if (number("png-width") > 0 && number("png-height") > 0) this.#pngRatio = number("png-width") / number("png-height"); });
-    for (const axis of ["width", "height"]) on(`png-${axis}`, "change", () => {
-      if (!checked("png-lock")) return;
-      if (axis === "width") this.#get<HTMLInputElement>("png-height").value = String(Math.max(1, Math.round(number("png-width") / this.#pngRatio)));
-      else this.#get<HTMLInputElement>("png-width").value = String(Math.max(1, Math.round(number("png-height") * this.#pngRatio)));
+    on("png-lock", "change", () => {
+      const ratio = this.#pngWidth / this.#pngHeight;
+      if (Number.isFinite(ratio) && ratio > 0) this.#pngRatio = ratio;
     });
     on("png", "click", () => void exportFile(() => {
       const current = this.#get<HTMLSelectElement>("png-size").value === "current";
-      return this.actions.png(checked("helpers"), { ...(current ? {} : { width: number("png-width"), height: number("png-height") }), transparent: checked("png-transparent") });
+      return this.actions.png(checked("helpers"), { ...(current ? {} : { width: this.#pngWidth, height: this.#pngHeight }), transparent: checked("png-transparent") });
     }));
     on("glb", "click", () => void exportFile(this.actions.glb));
     on("projection", "change", () => this.actions.projection(this.#get<HTMLSelectElement>("projection").value as "perspective" | "orthographic"));
     for (const view of ["front", "back", "left", "right", "top", "bottom", "isometric"] as const) on(view, "click", () => this.actions.view(view));
     on("fit", "click", this.actions.fit);
     on("fitAll", "click", this.actions.fitAll);
-    for (const id of ["axis", "offset", "reverse", "cap", "cap-color"]) on(id, "change", () => this.actions.clipping(this.#get<HTMLSelectElement>("axis").value as "off" | "x" | "y" | "z", number("offset"), checked("reverse"), checked("cap"), this.#get<HTMLInputElement>("cap-color").value));
+    for (const id of ["axis", "reverse", "cap", "cap-color"]) on(id, "change", emitClipping);
     on("measure", "change", () => this.actions.measure(checked("measure")));
     on("clear", "click", this.actions.clearMeasurement); on("unit", "change", () => this.#updateDistance());
     on("clip", "change", () => this.actions.clip(number("clip")));

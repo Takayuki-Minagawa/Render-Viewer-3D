@@ -163,18 +163,20 @@ export class PrimitiveInspector {
     spaceButton.className = "mode-button transform-option-button";
     spaceButton.dataset.transformSpaceToggle = "";
     const isLocal = editorState.transformSpace === "local";
+    const spaceLabel = translate(
+      locale,
+      isLocal ? "inspector.spaceLocal" : "inspector.spaceWorld",
+    );
+    const spaceToggleLabel = translate(locale, "inspector.spaceToggleLabel");
     spaceButton.classList.toggle("is-active", isLocal);
     spaceButton.setAttribute("aria-pressed", String(isLocal));
-    spaceButton.setAttribute("aria-label", translate(locale, "inspector.spaceToggleLabel"));
-    spaceButton.title = translate(locale, "inspector.spaceToggleLabel");
+    spaceButton.setAttribute("aria-label", `${spaceLabel} — ${spaceToggleLabel}`);
+    spaceButton.title = spaceToggleLabel;
     const spaceKey = document.createElement("kbd");
     spaceKey.textContent = "Q";
     const spaceText = document.createElement("span");
     spaceText.dataset.transformSpaceLabel = "";
-    spaceText.textContent = translate(
-      locale,
-      isLocal ? "inspector.spaceLocal" : "inspector.spaceWorld",
-    );
+    spaceText.textContent = spaceLabel;
     spaceButton.append(spaceKey, spaceText);
 
     const snapButton = document.createElement("button");

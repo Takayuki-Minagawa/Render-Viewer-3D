@@ -187,26 +187,50 @@ describe("SceneTreeView search filter", () => {
     view.dispose();
   });
 
-  it("clears search query on Escape and preserves part selection marker across filter round-trip", () => {
+  it("clears search query on Escape unless IME is composing, and keeps part selection synchronized across filter round-trips", () => {
     const { root, view, input } = setupTree();
+    view.setSelectedImportedNode("imp-1", "1");
     const shaftButton = root.querySelector('[data-imported-node-select="1"]');
-    shaftButton.setAttribute("aria-current", "true");
-    shaftButton.parentElement.classList.add("is-node-selected");
+    assert.equal(shaftButton.getAttribute("aria-current"), "true");
+    assert.equal(shaftButton.parentElement.classList.contains("is-node-selected"), true);
 
-    input.value = "bearing";
+    input.value = "bolt";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     assert.equal(root.querySelector('[data-imported-node-select="1"]'), null);
 
+    // Selecting a different part while the previous part is detached clears the detached part.
+    view.setSelectedImportedNode("imp-1", "0/0");
+    // Escape during IME composition must not wipe the query.
+    const composingEsc = Object.assign(new Event("keydown", { cancelable: true, bubbles: true }), {
+      key: "Escape",
+      isComposing: true,
+    });
+    input.dispatchEvent(composingEsc);
+    assert.equal(composingEsc.defaultPrevented, false);
+    assert.equal(input.value, "bolt");
+
     const esc = Object.assign(new Event("keydown", { cancelable: true, bubbles: true }), {
       key: "Escape",
+      isComposing: false,
     });
     input.dispatchEvent(esc);
     assert.equal(esc.defaultPrevented, true);
     assert.equal(input.value, "");
-    const restored = root.querySelector('[data-imported-node-select="1"]');
-    assert.equal(restored, shaftButton);
-    assert.equal(restored.getAttribute("aria-current"), "true");
-    assert.equal(restored.parentElement.classList.contains("is-node-selected"), true);
+    const restoredShaft = root.querySelector('[data-imported-node-select="1"]');
+    const boltButton = root.querySelector('[data-imported-node-select="0/0"]');
+    assert.equal(restoredShaft, shaftButton);
+    assert.equal(restoredShaft.hasAttribute("aria-current"), false);
+    assert.equal(restoredShaft.parentElement.classList.contains("is-node-selected"), false);
+    assert.equal(boltButton.getAttribute("aria-current"), "true");
+    assert.equal(boltButton.parentElement.classList.contains("is-node-selected"), true);
+
+    // Selecting a primitive clears all imported part selection markers, even if filtered out.
+    input.value = "housing";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    view.setSelectedImportedNode(null, null);
+    view.setSearchQuery("");
+    assert.equal(root.querySelector('[data-imported-node-select="0/0"]').hasAttribute("aria-current"), false);
+    assert.equal(root.querySelectorAll(".is-node-selected").length, 0);
 
     view.dispose();
   });
@@ -264,10 +288,12 @@ describe("Editor shortcuts for space and fit", () => {
       editorState: { ...context.editorState, selectedObjectId: null },
     });
 
-    // Ignored when editing text or dialog is open.
+    // Ignored when editing text, dialog is open, or key is repeating.
     const input = document.createElement("input");
     handleEditorShortcut(keyEvent("q", { target: input }), actions, context);
     handleEditorShortcut(keyEvent("f"), actions, { ...context, dialogOpen: true });
+    handleEditorShortcut(keyEvent("q", { repeat: true }), actions, context);
+    handleEditorShortcut(keyEvent("f", { repeat: true }), actions, context);
 
     assert.deepEqual(calls, [
       ["space"],
@@ -330,6 +356,19 @@ describe("ViewportTools committed numeric inputs", () => {
     width.value = "4097";
     width.dispatchEvent(new Event("change"));
     assert.equal(width.value, "4097");
+
+    // Overflowing locked dimensions revert instead of poisoning width/height/ratio.
+    sizeSelect.value = "1080";
+    sizeSelect.dispatchEvent(new Event("change"));
+    sizeSelect.value = "custom";
+    sizeSelect.dispatchEvent(new Event("change"));
+    lock.checked = true;
+    lock.dispatchEvent(new Event("change"));
+    const height = host.querySelector('[data-vt="png-height"]');
+    height.value = "1e308";
+    height.dispatchEvent(new Event("change"));
+    assert.equal(width.value, "1920");
+    assert.equal(height.value, "1080");
 
     tools.dispose();
   });

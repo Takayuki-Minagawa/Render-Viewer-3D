@@ -320,6 +320,10 @@ export class AppShell {
     this.#renderEditor();
   }
 
+  setSelectedImportedNode(importId: string | null, nodeId: string | null): void {
+    this.#editorView.setSelectedImportedNode(importId, nodeId);
+  }
+
   refreshPreferences(): void {
     this.#applyPreferences();
   }

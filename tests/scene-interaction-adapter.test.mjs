@@ -205,11 +205,39 @@ it("updates gizmo coordinate space and toggles snapping via state and Shift modi
   // Turning snap off, then holding Shift enables snapping temporarily.
   interaction.setTransformSnap(false);
   assert.equal(controls.translationSnap, null);
-  canvas.dispatchEvent(Object.assign(new Event("keydown"), { key: "Shift" }));
+  canvas.dispatchEvent(Object.assign(new Event("keydown"), { key: "Shift", shiftKey: true }));
   assert.equal(interaction.getEffectiveTransformSnap(), true);
   assert.equal(controls.translationSnap, TRANSFORM_TRANSLATION_SNAP);
-  canvas.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift" }));
+
+  // Dual-Shift: keyup while another Shift is still held keeps snap active.
+  canvas.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift", shiftKey: true }));
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  canvas.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift", shiftKey: false }));
   assert.equal(controls.translationSnap, null);
+
+  // Shift inside an editing input while not dragging does not toggle gizmo snap.
+  const fakeInput = { closest: (selector) => (selector.includes("input") ? {} : null) };
+  const inputShift = Object.assign(new Event("keydown"), { key: "Shift", shiftKey: true });
+  Object.defineProperty(inputShift, "target", { value: fakeInput });
+  canvas.dispatchEvent(inputShift);
+  assert.equal(interaction.getEffectiveTransformSnap(), false);
+
+  // Pointerdown reconciles shiftKey and contextmenu clears stuck Shift snap.
+  canvas.dispatchEvent(Object.assign(pointerEvent("pointerdown"), { shiftKey: true }));
+  assert.equal(interaction.getEffectiveTransformSnap(), true);
+  canvas.dispatchEvent(new Event("contextmenu"));
+  assert.equal(interaction.getEffectiveTransformSnap(), false);
+
+  // Switching coordinate space mid-drag commits and ends the active drag first.
+  controls.beginDrag();
+  controls.changeObject((object) => {
+    object.position.x = 2.5;
+  });
+  interaction.setTransformSpace("world");
+  assert.equal(controls.dragging, false);
+  assert.equal(controls.space, "world");
+  assert.equal(harness.commits.length, 1);
+  assert.equal(harness.commits[0].transform.position.x, 2.5);
 
   disposeHarness(harness);
 });

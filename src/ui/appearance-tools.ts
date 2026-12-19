@@ -85,7 +85,11 @@ export class AppearanceTools {
     this.#get("environment").textContent = model.environment?.name ?? "";
     const light = model.lights.find(({ id }) => id === this.#selectedLight);
     for (const id of ["enabled", "color", "intensity"]) this.#get<HTMLInputElement>(id).disabled = !light;
-    this.#get("vectors").hidden = light?.type !== "directional";
+    const isDirectional = light?.type === "directional";
+    this.#get("vectors").hidden = !isDirectional;
+    for (const id of ["position-x", "position-y", "position-z", "target-x", "target-y", "target-z"]) {
+      this.#get<HTMLInputElement>(id).disabled = !isDirectional;
+    }
     if (!light) return;
     this.#get<HTMLInputElement>("enabled").checked = light.enabled; setValue("color", light.color);
   }

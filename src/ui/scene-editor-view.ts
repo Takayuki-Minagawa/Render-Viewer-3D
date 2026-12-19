@@ -74,6 +74,10 @@ export class SceneEditorView {
     this.#tree.dispose();
   }
 
+  setSelectedImportedNode(importId: string | null, nodeId: string | null): void {
+    this.#tree.setSelectedImportedNode(importId, nodeId);
+  }
+
   render(
     model: SceneSnapshot,
     editorState: EditorState,
@@ -323,14 +327,17 @@ export class SceneEditorView {
     );
     if (spaceButton) {
       const isLocal = editorState.transformSpace === "local";
+      const spaceLabel = translate(
+        locale,
+        isLocal ? "inspector.spaceLocal" : "inspector.spaceWorld",
+      );
+      const toggleLabel = translate(locale, "inspector.spaceToggleLabel");
       spaceButton.classList.toggle("is-active", isLocal);
       spaceButton.setAttribute("aria-pressed", String(isLocal));
+      spaceButton.setAttribute("aria-label", `${spaceLabel} — ${toggleLabel}`);
       const label = spaceButton.querySelector<HTMLElement>("[data-transform-space-label]");
       if (label) {
-        label.textContent = translate(
-          locale,
-          isLocal ? "inspector.spaceLocal" : "inspector.spaceWorld",
-        );
+        label.textContent = spaceLabel;
       }
     }
     const snapButton = this.#inspectorBody.querySelector<HTMLButtonElement>(

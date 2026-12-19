@@ -141,6 +141,7 @@ export function createApplication(root: HTMLElement): Application {
     });
     nodeTools = new ImportedNodeTools(root.querySelector<HTMLElement>(".scene-panel") ?? root.querySelector<HTMLElement>(".inspector-panel") ?? shell.viewportElement, {
       selectObject: id => editorStore.setSelectedObjectId(id),
+      onSelectedNodeChange: (importId, nodeId) => shell.setSelectedImportedNode(importId, nodeId),
       visibility: (id, node, visible) => store.update(d => { setImportedNodeVisibility(d.imports, id, node, visible); }),
       material: (id, node, material) => store.update(d => { if (material === null || d.materials.some(m => m.id === material)) setImportedNodeMaterial(d.imports, id, node, material); }),
       isolate: (id, node) => store.update(d => { isolateImportedNode(d.imports, id, node); }),

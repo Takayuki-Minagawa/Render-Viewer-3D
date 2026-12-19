@@ -87,9 +87,10 @@ export class SceneTreeView {
   readonly #searchClear: HTMLButtonElement | null;
   readonly #abort = new AbortController();
   readonly #treeRootControls = new Map<string, TreeRootControl>();
-  readonly #treeNodeControls = new Map<string, TreeRowControl>();
+  readonly #treeNodeControls = new Map<string, Map<string, TreeRowControl>>();
   readonly #empty = document.createElement("p");
   #searchQuery = "";
+  #selectedImportedNode: { importId: string; nodeId: string } | null = null;
   #lastModel: SceneSnapshot | undefined;
   #lastEditorState: EditorState | undefined;
   #lastLocale: AppLocale = "ja";
@@ -111,6 +112,7 @@ export class SceneTreeView {
       this.setSearchQuery(this.#searchInput?.value ?? "");
     }, options);
     this.#searchInput?.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape" && this.#searchQuery) {
         event.preventDefault();
         event.stopPropagation();
@@ -137,6 +139,17 @@ export class SceneTreeView {
     if (this.#lastModel && this.#lastEditorState) {
       this.render(this.#lastModel, this.#lastEditorState, this.#lastLocale);
     }
+  }
+  setSelectedImportedNode(importId: string | null, nodeId: string | null): void {
+    const next = importId && nodeId ? { importId, nodeId } : null;
+    if (
+      next?.importId === this.#selectedImportedNode?.importId &&
+      next?.nodeId === this.#selectedImportedNode?.nodeId
+    ) {
+      return;
+    }
+    this.#selectedImportedNode = next;
+    this.#syncImportedNodeSelection();
   }
   dispose(): void {
     this.#abort.abort();
@@ -181,7 +194,7 @@ export class SceneTreeView {
     const totalRoots = objects.length + imports.length;
     const rows: HTMLElement[] = [];
     const liveRootIds = new Set<string>();
-    const liveNodeIds = new Set<string>();
+    const liveImportKeys = new Set<string>();
     let matchedRoots = 0;
 
     for (const object of objects) {
@@ -204,7 +217,8 @@ export class SceneTreeView {
 
     for (const imported of imports) {
       liveRootIds.add(imported.id);
-      this.#collectLiveNodeIds(liveNodeIds, imported.id, imported.hierarchy);
+      const importKey = `${imported.id}\0${imported.assetId}`;
+      liveImportKeys.add(importKey);
       const rootMatches =
         !needle ||
         imported.name.toLocaleLowerCase().includes(needle) ||
@@ -222,8 +236,14 @@ export class SceneTreeView {
         locale === "ja" ? "ja-JP" : "en-US",
       )} ${translate(locale, "import.triangles")}`;
       rows.push(control.row);
+      let nodeControls = this.#treeNodeControls.get(importKey);
+      if (!nodeControls) {
+        nodeControls = new Map();
+        this.#treeNodeControls.set(importKey, nodeControls);
+      }
       this.#appendImportedNodes(
         rows,
+        nodeControls,
         imported,
         visibleHierarchy,
         1,
@@ -234,8 +254,8 @@ export class SceneTreeView {
     for (const id of this.#treeRootControls.keys()) {
       if (!liveRootIds.has(id)) this.#treeRootControls.delete(id);
     }
-    for (const id of this.#treeNodeControls.keys()) {
-      if (!liveNodeIds.has(id)) this.#treeNodeControls.delete(id);
+    for (const key of this.#treeNodeControls.keys()) {
+      if (!liveImportKeys.has(key)) this.#treeNodeControls.delete(key);
     }
     this.#objectCount.textContent = needle
       ? `${matchedRoots}/${totalRoots}`
@@ -248,17 +268,6 @@ export class SceneTreeView {
       rows.push(this.#empty);
     }
     this.#reconcileRows(rows);
-  }
-
-  #collectLiveNodeIds(
-    liveNodeIds: Set<string>,
-    importedId: string,
-    nodes: readonly ImportedNodeModel[],
-  ): void {
-    for (const node of nodes) {
-      liveNodeIds.add(JSON.stringify([importedId, node.id]));
-      this.#collectLiveNodeIds(liveNodeIds, importedId, node.children);
-    }
   }
 
   #createRow(id: string): TreeRowControl {
@@ -358,21 +367,47 @@ export class SceneTreeView {
     }
   }
 
+  #syncImportedNodeSelection(): void {
+    const selected = this.#selectedImportedNode;
+    for (const controls of this.#treeNodeControls.values()) {
+      for (const [nodeId, control] of controls) {
+        const active =
+          selected !== null &&
+          control.select.dataset.objectSelect === selected.importId &&
+          nodeId === selected.nodeId;
+        this.#applyImportedNodeSelection(control, active);
+      }
+    }
+  }
+
+  #applyImportedNodeSelection(control: TreeRowControl, active: boolean): void {
+    control.row.classList.toggle("is-node-selected", active);
+    if (active) control.select.setAttribute("aria-current", "true");
+    else control.select.removeAttribute("aria-current");
+  }
+
   #appendImportedNodes(
     rows: HTMLElement[],
+    nodeControls: Map<string, TreeRowControl>,
     imported: ImportedModel,
     nodes: readonly ImportedNodeModel[],
     depth: number,
     locale: AppLocale,
   ): void {
+    const selected = this.#selectedImportedNode;
     for (const node of nodes) {
-      const key = JSON.stringify([imported.id, node.id]);
-      let control = this.#treeNodeControls.get(key);
+      let control = nodeControls.get(node.id);
       if (!control) {
         control = this.#createRow(imported.id);
         control.row.classList.add("tree-import-node");
         control.select.dataset.importedNodeSelect = node.id;
-        this.#treeNodeControls.set(key, control);
+        nodeControls.set(node.id, control);
+      }
+      if (selected !== null) {
+        this.#applyImportedNodeSelection(
+          control,
+          selected.importId === imported.id && selected.nodeId === node.id,
+        );
       }
       control.row.classList.toggle("is-muted", !imported.visible);
       control.row.style.setProperty("--tree-depth", String(depth));
@@ -388,7 +423,7 @@ export class SceneTreeView {
           )} ${translate(locale, "import.triangles")}`
         : node.objectType;
       rows.push(control.row);
-      this.#appendImportedNodes(rows, imported, node.children, depth + 1, locale);
+      this.#appendImportedNodes(rows, nodeControls, imported, node.children, depth + 1, locale);
     }
   }
 

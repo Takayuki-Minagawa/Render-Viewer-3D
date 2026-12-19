@@ -19,6 +19,7 @@ export function handleEditorShortcut(event: KeyboardEvent, actions: AppActions, 
     if (
       (event.ctrlKey || event.metaKey) && key === "d" && primitiveSelected
     ) {
+      if (event.repeat) return;
       event.preventDefault();
       actions.duplicateObject(selectedId!);
       return;
@@ -37,11 +38,13 @@ export function handleEditorShortcut(event: KeyboardEvent, actions: AppActions, 
       return;
     }
     if (key === "q") {
+      if (event.repeat) return;
       event.preventDefault();
       actions.toggleTransformSpace?.();
       return;
     }
     if (key === "f") {
+      if (event.repeat) return;
       event.preventDefault();
       if (event.shiftKey || !selectedId) {
         actions.fitAll?.();

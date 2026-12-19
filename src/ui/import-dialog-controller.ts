@@ -158,7 +158,11 @@ export class ImportDialogController {
       if (result.kind === "success") {
         this.#importNotice = { kind: "success", fileNames };
       } else if (result.kind === "error") {
-        if (result.error instanceof Error && result.error.name === "AbortError") {
+        if (
+          typeof result.error === "object" &&
+          result.error !== null &&
+          Reflect.get(result.error, "name") === "AbortError"
+        ) {
           this.#importNotice = { kind: "cancelled", fileNames };
         } else {
           console.error("Model import failed.", result.error);

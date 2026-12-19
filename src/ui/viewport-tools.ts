@@ -124,7 +124,11 @@ export class ViewportTools {
     const on = (id: string, event: string, callback: () => void) => this.#get(id).addEventListener(event, callback, { signal: this.#abort.signal });
     const number = (id: string) => Number(this.#get<HTMLInputElement>(id).value);
     const checked = (id: string) => this.#get<HTMLInputElement>(id).checked;
-    const sanitizePngDimension = (value: number) => Math.max(1, Math.round(value));
+    const sanitizePngDimension = (value: number): number | null => {
+      if (!Number.isFinite(value) || value <= 0) return null;
+      const rounded = Math.max(1, Math.round(value));
+      return Number.isSafeInteger(rounded) ? rounded : null;
+    };
     const emitClipping = () => this.actions.clipping(this.#get<HTMLSelectElement>("axis").value as "off" | "x" | "y" | "z", this.#clipOffset, checked("reverse"), checked("cap"), this.#get<HTMLInputElement>("cap-color").value);
     const exportFile = async (action: () => Promise<void>) => {
       this.#get<HTMLButtonElement>("png").disabled = true; this.#get<HTMLButtonElement>("glb").disabled = true;
@@ -136,12 +140,17 @@ export class ViewportTools {
     this.#syncPngWidth = bindCommittedNumberInput(this.#get<HTMLInputElement>("png-width"), {
       read: () => this.#pngWidth,
       write: (value) => {
-        if (value <= 0) return;
-        this.#pngWidth = sanitizePngDimension(value);
+        const nextWidth = sanitizePngDimension(value);
+        if (nextWidth === null) return;
         if (checked("png-lock")) {
-          this.#pngHeight = sanitizePngDimension(this.#pngWidth / this.#pngRatio);
+          const nextHeight = sanitizePngDimension(nextWidth / this.#pngRatio);
+          if (nextHeight === null) return;
+          this.#pngWidth = nextWidth;
+          this.#pngHeight = nextHeight;
           this.#syncPngHeight?.();
+          return;
         }
+        this.#pngWidth = nextWidth;
       },
       onCommit: () => {},
       signal: this.#abort.signal,
@@ -149,12 +158,17 @@ export class ViewportTools {
     this.#syncPngHeight = bindCommittedNumberInput(this.#get<HTMLInputElement>("png-height"), {
       read: () => this.#pngHeight,
       write: (value) => {
-        if (value <= 0) return;
-        this.#pngHeight = sanitizePngDimension(value);
+        const nextHeight = sanitizePngDimension(value);
+        if (nextHeight === null) return;
         if (checked("png-lock")) {
-          this.#pngWidth = sanitizePngDimension(this.#pngHeight * this.#pngRatio);
+          const nextWidth = sanitizePngDimension(nextHeight * this.#pngRatio);
+          if (nextWidth === null) return;
+          this.#pngHeight = nextHeight;
+          this.#pngWidth = nextWidth;
           this.#syncPngWidth?.();
+          return;
         }
+        this.#pngHeight = nextHeight;
       },
       onCommit: () => {},
       signal: this.#abort.signal,
@@ -177,7 +191,10 @@ export class ViewportTools {
         this.#syncPngHeight?.();
       }
     });
-    on("png-lock", "change", () => { if (this.#pngWidth > 0 && this.#pngHeight > 0) this.#pngRatio = this.#pngWidth / this.#pngHeight; });
+    on("png-lock", "change", () => {
+      const ratio = this.#pngWidth / this.#pngHeight;
+      if (Number.isFinite(ratio) && ratio > 0) this.#pngRatio = ratio;
+    });
     on("png", "click", () => void exportFile(() => {
       const current = this.#get<HTMLSelectElement>("png-size").value === "current";
       return this.actions.png(checked("helpers"), { ...(current ? {} : { width: this.#pngWidth, height: this.#pngHeight }), transparent: checked("png-transparent") });

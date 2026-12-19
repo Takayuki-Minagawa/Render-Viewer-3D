@@ -23,7 +23,7 @@ export function bindCommittedNumberInput(input: HTMLInputElement, options: Numbe
   };
   const commit = () => {
     if (composing) { pendingCommit = true; return; }
-    if (input.disabled) { sync(true); return; }
+    if (input.disabled || options.read() === undefined) { sync(true); return; }
     // valueAsNumber returns NaN for empty and invalid native number input text.
     const requested = input.valueAsNumber;
     const valid = input.value.trim() !== "" && Number.isFinite(requested);

@@ -17,6 +17,11 @@ test("scene tree search filters primitives and nested imported parts while prese
   });
   await expect(page.locator('[data-imported-node-select]').filter({ hasText: "InnerPin" })).toBeVisible();
 
+  // Select OuterShell first, then filter to InnerPin and switch selection while OuterShell is detached.
+  await page.locator('[data-imported-node-select]').filter({ hasText: "OuterShell" }).click();
+  await expect(page.locator('.tree-import-node.is-node-selected')).toHaveCount(1);
+  await expect(page.locator('.tree-import-node.is-node-selected')).toContainText("OuterShell");
+
   const search = page.locator("[data-tree-search]");
   await search.click();
   await search.fill("InnerPin");
@@ -30,13 +35,14 @@ test("scene tree search filters primitives and nested imported parts while prese
   await page.locator('[data-imported-node-select]').filter({ hasText: "InnerPin" }).click();
   await expect(page.locator('.tree-import-node.is-node-selected')).toContainText("InnerPin");
 
-  // No-match state then Escape clears back to full list.
+  // No-match state then Escape clears back to full list; only InnerPin remains selected.
   await search.click();
   await search.fill("NoSuchComponentXYZ");
   await expect(page.locator(".tree-empty")).toBeVisible();
   await search.press("Escape");
   await expect(search).toHaveValue("");
   await expect(page.locator('[data-imported-node-select]').filter({ hasText: "OuterShell" })).toBeVisible();
+  await expect(page.locator('.tree-import-node.is-node-selected')).toHaveCount(1);
   await expect(page.locator('.tree-import-node.is-node-selected')).toContainText("InnerPin");
   expect(errors).toEqual([]);
 });
@@ -55,12 +61,19 @@ test("transform space (Q), snap toggle, and F/Shift+F fit work without adding Un
   await expect(snapButton).toHaveAttribute("aria-pressed", "false");
   await expect(undoButton).toBeDisabled();
 
-  // Q toggles World -> Local -> World without creating Undo history.
+  // Q toggles World -> Local -> World without creating Undo history, updating accessible label.
   await page.locator(".viewport-canvas").focus();
   await page.keyboard.press("q");
   await expect(spaceButton).toHaveAttribute("aria-pressed", "true");
+  await expect(spaceButton).toHaveAttribute("aria-label", /ローカル軸/);
+  // Locale switch updates space button and tree search labels without changing selection.
+  await page.locator('[data-action="language"]').click();
+  await expect(spaceButton).toHaveAttribute("aria-label", /Local/);
+  await expect(page.locator("[data-tree-search]")).toHaveAttribute("placeholder", /Search/);
+  await page.locator('[data-action="language"]').click();
   await spaceButton.click();
   await expect(spaceButton).toHaveAttribute("aria-pressed", "false");
+  await expect(spaceButton).toHaveAttribute("aria-label", /ワールド軸/);
 
   // Snap button toggles cleanly.
   await snapButton.click();

@@ -128,13 +128,25 @@ export class ProjectController {
     });
   }
   async recover(): Promise<void> {
-    if (this.#busy) return;
-    const blob = await readAutosave();
-    if (!blob) { this.toolbar.status("unavailable"); return; }
-    await this.open(blob);
+    if (this.#disposed || this.#busy) return;
+    await this.#exclusive(async signal => {
+      this.toolbar.status("loading");
+      const blob = await readAutosave();
+      throwIfImportAborted(signal);
+      if (!blob) {
+        if (!this.#disposed) this.toolbar.status("unavailable");
+        return;
+      }
+      await this.#openBlob(blob, signal, "autosave");
+    }, { cancellable: true, label: ".rv3d" });
   }
   async open(blob: Blob): Promise<void> {
-    await this.#exclusive(async signal => {
+    await this.#exclusive(
+      signal => this.#openBlob(blob, signal, "file"),
+      { cancellable: true, label: blob instanceof File ? blob.name : ".rv3d" },
+    );
+  }
+  async #openBlob(blob: Blob, signal: AbortSignal, sourceKind: "file" | "autosave"): Promise<void> {
       this.toolbar.status("loading");
       this.history.end();
       const decoded = await decodeProject(blob);
@@ -197,6 +209,14 @@ export class ProjectController {
         this.store.replace(decoded.model);
         this.history.clear();
         this.editor.setSelectedObjectId(decoded.model.objects[0]?.id ?? decoded.model.imports[0]?.id ?? null);
+        if (sourceKind === "autosave") {
+          this.#autosavedRevision = this.#revision;
+          this.toolbar.autosaveStatus("saved");
+          this.toolbar.fileStatus("ready");
+        } else {
+          this.#fileSavedRevision = this.#revision;
+          this.toolbar.fileStatus("saved", blob instanceof File ? { fileName: blob.name } : {});
+        }
         this.toolbar.status("recovered");
       } catch (error) {
         if (publishing) { this.store.replace(oldModel); this.history.cancel(); }
@@ -205,7 +225,6 @@ export class ProjectController {
         if (environmentId) this.sources.environments.delete(environmentId);
         throw error;
       } finally { preparedEnvironment?.dispose(); }
-    }, { cancellable: true, label: blob instanceof File ? blob.name : ".rv3d" });
   }
   dispose(): void {
     this.#disposed = true; clearTimeout(this.#timer); this.#abort.abort();
@@ -253,12 +272,18 @@ export class ProjectController {
       const revision = this.#revision;
       // Serialize encodes and IDB writes so a slower old save cannot replace a newer one.
       this.#saveQueue = this.#saveQueue.then(async () => {
-        if (this.#disposed || this.#busy || this.history.editing || revision !== this.#revision) return;
+        if (this.#disposed || this.#busy || this.history.editing || revision !== this.#revision || revision <= this.#autosavedRevision) return;
         const operationVersion = this.#operationVersion;
         this.toolbar.autosaveStatus("saving");
         this.toolbar.status("saving");
         const blob = await encodeProject(this.store.getSnapshot(), this.sources, this.images);
-        if (this.#disposed || this.#busy || this.history.editing || revision !== this.#revision) return;
+        if (this.#disposed || this.#busy || this.history.editing || revision !== this.#revision || revision <= this.#autosavedRevision) {
+          if (!this.#disposed && this.#revision > this.#autosavedRevision) {
+            this.toolbar.autosaveStatus("changed");
+            if (!this.#busy && operationVersion === this.#operationVersion) this.toolbar.status("changed");
+          }
+          return;
+        }
         await writeAutosave(blob);
         if (this.#disposed) return;
         this.#autosavedRevision = revision;

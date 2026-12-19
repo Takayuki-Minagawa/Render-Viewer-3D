@@ -328,3 +328,42 @@ test('cancelling project restore disposes prepared imports and preserves the pre
     assert.equal(h.downloads.length, 1);
   }, manager);
 });
+
+test('recovering autosave and opening a project file do not leave the restored channel dirty or rewrite IDB', async t => {
+  await harness(t, async h => {
+    const saved = createDefaultSceneModel();
+    saved.name = 'Recovered Cleanly';
+    h.db.value = await encodeProject(saved, new ProjectAssets(), h.images);
+    const writesBefore = h.db.writes.length;
+
+    await h.controller.recover();
+    assert.equal(h.store.getSnapshot().name, 'Recovered Cleanly');
+    assert.equal(h.autosaveStatus().dataset.state, 'saved');
+    assert.equal(h.fileStatus().dataset.state, 'ready');
+    await h.debounce();
+    assert.equal(h.db.writes.length, writesBefore, 'recover must not redundantly rewrite identical autosave to IDB');
+
+    const fileModel = createDefaultSceneModel();
+    fileModel.name = 'Opened File Scene';
+    const fileBlob = await encodeProject(fileModel, new ProjectAssets(), h.images);
+    const file = new File([fileBlob], 'opened.rv3d');
+    await h.controller.open(file);
+    assert.equal(h.store.getSnapshot().name, 'Opened File Scene');
+    assert.equal(h.fileStatus().dataset.state, 'saved');
+    assert.equal(h.fileStatus().dataset.fileName, 'opened.rv3d');
+  });
+});
+
+test('interrupted autosave encode reverts saving status instead of staying stuck', async t => {
+  await harness(t, async h => {
+    h.store.update(draft => { draft.name = 'Pending Edit'; });
+    // Trigger debounce, then begin a history edit before the async encode finishes.
+    t.mock.timers.tick(800);
+    h.history.begin();
+    await settled();
+    assert.equal(h.autosaveStatus().dataset.state, 'changed');
+    h.history.end();
+    await h.debounce();
+    assert.equal(h.autosaveStatus().dataset.state, 'saved');
+  });
+});

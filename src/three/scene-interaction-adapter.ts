@@ -149,6 +149,13 @@ export class SceneInteractionAdapter {
 
   setTransformSpace(space: TransformSpace): void {
     if (space === this.#transformSpace) return;
+    if (this.#transformControls.dragging) {
+      try {
+        this.#commitTransform();
+      } finally {
+        this.#endTransformInteraction();
+      }
+    }
     this.#transformSpace = space;
     this.#transformControls.setSpace?.(space);
     this.#options.onRenderRequested?.();
@@ -210,6 +217,7 @@ export class SceneInteractionAdapter {
 
   dispose(): void {
     this.#abortController.abort();
+    this.#shiftSnapActive = false;
     this.#endTransformInteraction();
     this.#transformControls.detach();
     this.#scene.remove(this.#transformHelper, this.#selectionHelper);
@@ -227,22 +235,23 @@ export class SceneInteractionAdapter {
         event.preventDefault(); event.stopImmediatePropagation();
         return;
       }
-      if (keyboard.key === "Shift" && !this.#shiftSnapActive) {
-        this.#shiftSnapActive = true;
-        this.#applyTransformSnap();
+      if (keyboard.key === "Shift") {
+        if (!this.#transformControls.dragging && isEditingOrDialogTarget(event.target)) {
+          return;
+        }
+        this.#setShiftSnapActive(true);
       }
     }, { ...options, capture: true });
     keyTarget.addEventListener("keyup", (event) => {
-      if ((event as KeyboardEvent).key === "Shift" && this.#shiftSnapActive) {
-        this.#shiftSnapActive = false;
-        this.#applyTransformSnap();
+      const keyboard = event as KeyboardEvent;
+      if (keyboard.key === "Shift") {
+        this.#setShiftSnapActive(Boolean(keyboard.shiftKey));
       }
-    }, options);
+    }, { ...options, capture: true });
     const resetShiftSnap = (): void => {
-      if (!this.#shiftSnapActive) return;
-      this.#shiftSnapActive = false;
-      this.#applyTransformSnap();
+      this.#setShiftSnapActive(false);
     };
+    this.#canvas.addEventListener("contextmenu", resetShiftSnap, options);
     this.#canvas.ownerDocument?.defaultView?.addEventListener("blur", resetShiftSnap, options);
     this.#canvas.ownerDocument?.addEventListener("visibilitychange", resetShiftSnap, options);
     this.#canvas.addEventListener("pointermove", event => {
@@ -252,6 +261,7 @@ export class SceneInteractionAdapter {
     this.#canvas.addEventListener(
       "pointerdown",
       (event) => {
+        this.#setShiftSnapActive(Boolean(event.shiftKey));
         if (event.button !== 0) return;
         this.#pointerStart = {
           id: event.pointerId,
@@ -469,6 +479,12 @@ export class SceneInteractionAdapter {
     };
   }
 
+  #setShiftSnapActive(active: boolean): void {
+    if (active === this.#shiftSnapActive) return;
+    this.#shiftSnapActive = active;
+    this.#applyTransformSnap();
+  }
+
   #applyTransformSnap(): void {
     const active = this.getEffectiveTransformSnap();
     this.#transformControls.setTranslationSnap?.(active ? TRANSFORM_TRANSLATION_SNAP : null);
@@ -479,4 +495,16 @@ export class SceneInteractionAdapter {
   #round(value: number): number {
     return Number(value.toFixed(4));
   }
+}
+
+function isEditingOrDialogTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== "object") return false;
+  const closest = (target as { closest?: (selector: string) => Element | null }).closest;
+  if (typeof closest !== "function") return false;
+  return (
+    closest.call(
+      target,
+      "input, textarea, select, [contenteditable]:not([contenteditable='false']), dialog[open]",
+    ) !== null
+  );
 }

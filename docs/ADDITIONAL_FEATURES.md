@@ -22,6 +22,20 @@
 - [Comlink v4.4.2](https://github.com/GoogleChromeLabs/comlink/blob/v4.4.2/src/comlink.ts)／[MDN Worker error & terminate](https://developer.mozilla.org/en-US/docs/Web/API/Worker/error_event)：RPC外のWorker異常監視とlistener解放。
 - [MDN inert](https://developer.mozilla.org/en-US/docs/Web/HTML/Global_attributes/inert)／[WAI-ARIA APG keyboard interface](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)：取消操作領域の分離とツリー更新時のフォーカス維持。
 
+### PRレビューと最終検証
+
+[PR #11](https://github.com/Takayuki-Minagawa/Render-Viewer-3D/pull/11)の作成後、Core／Three.js 担当と UI／アクセシビリティ担当の2名のサブエージェントが独立レビューを実施しました。初回レビューで挙がった計14件（検索時の部品選択ハイライト不整合、IME変換中Esc誤爆、ツリーキャッシュのimport単位キー化、PNG縦横比ロック時の数値オーバーフロー防止、座標系ボタンの動的`aria-label`、ドラッグ中`setTransformSpace`の安全な確定、Shiftスナップのcapture対称性・入力中抑止・`pointerdown`/`contextmenu`整合、自動保存中断時の状態復帰と復元時の冗長書込・偽`beforeunload`抑止、`recover()`排他化、`role="status"`更新頻度の分離、クロスレルム`AbortError`判定、キーリピート抑止等）をすべてメインエージェントが修正し、回帰テストを追加のうえ両レビュアーが再確認して`APPROVE`（未解決指摘0件）を得ました。
+
+検証対象のコードcommitは`84dc107`。以後の変更は本検証記録の追記のみです。Node.js 22.18.0、macOS arm64、Chromium 153.0.8010.12／Firefox 155.0／WebKit 26.6で実行しました。
+
+| 検証 | 結果 |
+| --- | --- |
+| `npm test` | 423件成功、失敗・skipなし |
+| `npm run build` | 型検査・配布build成功。既存のbundleサイズ・Node SDK externalization警告あり |
+| `npm run test:e2e` | 3ブラウザ合計147件成功、失敗・skipなし |
+| `RV3D_PREVIEW=1 npx playwright test tests/e2e/production.spec.ts tests/e2e/duplication.spec.ts tests/e2e/viewer-enhancements.spec.ts --grep "published\|copies\|scene tree search"` | Pages base pathの配布buildで3ブラウザ合計12件成功 |
+| PR運用 | ローカルで検証・独立レビュー。Pages以外のActionsは実行0件、一時作業ファイルは削除 |
+
 ## 2026-09-30 点検と追加改善
 
 Store・モデル・描画・UIの分離は維持し、以下の限定的な修正・共通化を採用しました。
